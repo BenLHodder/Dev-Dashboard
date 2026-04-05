@@ -1,0 +1,19 @@
+services:
+  dev-dashboard:
+    build: .
+    container_name: dev-dashboard
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      # The path inside the container (matches the volume mount target below)
+      - PROJECTS_DIR=/projects
+      # The real Windows path — used to build the VS Code SSH URI
+      - PROJECTS_WIN_PATH=C:\Users\YourName\projects
+      # Your Windows login username
+      - SSH_USER=yourusername
+      # Your machine's Tailscale hostname (find it at https://login.tailscale.com/admin/machines)
+      - TAILSCALE_HOST=your-machine.tail1234.ts.net
+    volumes:
+      # Left side = real Windows path. Right side = where it appears inside the container.
+      - C:\Users\YourName\projects(UPDATE this side):/projects:ro

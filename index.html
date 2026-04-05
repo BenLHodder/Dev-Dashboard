@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Dev Dashboard</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+        href="https://fonts.googleapis.com/css2?family=Berkeley+Mono:ital,wght@0,100..700;1,100..700&family=Instrument+Serif:ital@0;1&display=swap"
+        rel="stylesheet" />
+    <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+
+    <header>
+        <div class="header-left">
+            <h1>Projects</h1>
+            <p class="subtitle" id="host-label">loading<span class="dot-anim"></span></p>
+        </div>
+        <div class="header-right">
+            <div class="stats" id="stats"></div>
+            <div class="search-wrap">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                    <circle cx="11" cy="11" r="8" />
+                    <path d="m21 21-4.35-4.35" />
+                </svg>
+                <input id="search" type="text" placeholder="filter projects…" autocomplete="off" />
+            </div>
+        </div>
+    </header>
+
+    <hr class="divider" />
+
+    <div class="filter-bar">
+        <button class="filter-btn active" data-filter="all">all</button>
+        <button class="filter-btn" data-filter="git">git</button>
+        <button class="filter-btn" data-filter="github">on github</button>
+        <button class="filter-btn" data-filter="local">local only</button>
+        <button class="filter-btn" data-filter="hidden">hidden (0)</button>
+    </div>
+
+    <div id="loading" class="loading"><span class="dot-anim">scanning</span></div>
+    <div class="grid" id="grid" style="display:none"></div>
+
+    <div id="toast"></div>
+
+    <script>
+        let allProjects = [];
+        let activeFilter = 'all';
+        let searchQuery = '';
+        const hiddenStorageKey = 'dev-dashboard.hidden-projects';
+        let hiddenProjects = loadHiddenProjects();
+
+        // ── Icons ──
+        const icons = {
+            branch: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="6" y1="3" x2="6" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/></svg>`,
+            clock: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`,
+            vscode: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/></svg>`,
+            github: `<svg width="13" height="13" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 21.795 24 17.295 24 12c0-6.63-5.37-12-12-12"/></svg>`,
+            folder: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>`,
+            eyeOff: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3l18 18"/><path d="M10.58 10.58A2 2 0 0 0 13.42 13.42"/><path d="M9.88 5.76A10.94 10.94 0 0 1 12 5c5.5 0 9.5 7 9.5 7a18.18 18.18 0 0 1-3.18 4.3"/><path d="M6.61 6.61C3.38 8.91 1.5 12 1.5 12s4 7 10.5 7a11.1 11.1 0 0 0 3.37-.55"/></svg>`,
+            eye: `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>`,
+        };
+
+        function loadHiddenProjects() {
+            try {
+                const raw = localStorage.getItem(hiddenStorageKey);
+                const parsed = raw ? JSON.parse(raw) : [];
+                return new Set(parsed.map(normalizeProjectName).filter(Boolean));
+            } catch (_) {
+                return new Set();
+            }
+        }
+
+        function saveHiddenProjects() {
+            try {
+                localStorage.setItem(hiddenStorageKey, JSON.stringify([...hiddenProjects]));
+            } catch (_) {
+                showToast('could not save hidden folders');
+            }
+        }
+
+        function normalizeProjectName(name) {
+            return String(name ?? '').trim().toLowerCase();
+        }
+
+        function isHiddenProject(name) {
+            return hiddenProjects.has(normalizeProjectName(name));
+        }
+
+        function setHiddenPanelVisibility(forceVisible) {
+            const panel = document.getElementById('hidden-panel');
+            const isVisible = forceVisible ?? panel.hidden;
+            panel.hidden = !isVisible;
+        }
+
+        function updateHiddenToggleLabel() {
+            const btn = document.querySelector('[data-filter="hidden"]');
+            if (btn) btn.textContent = `hidden (${hiddenProjects.size})`;
+        }
+
+        function updateStats() {
+            const gitCount = allProjects.filter(p => p.isGit).length;
+            const ghCount = allProjects.filter(p => p.githubUrl).length;
+            const hiddenCount = allProjects.filter(p => isHiddenProject(p.name)).length;
+            document.getElementById('stats').innerHTML =
+                `<span><strong>${allProjects.length}</strong> projects</span>` +
+                `<span><strong>${gitCount}</strong> git</span>` +
+                `<span><strong>${ghCount}</strong> on github</span>` +
+                `<span><strong>${hiddenCount}</strong> hidden</span>`;
+        }
+
+        function hideProject(name) {
+            hiddenProjects.add(normalizeProjectName(name));
+            saveHiddenProjects();
+            updateHiddenToggleLabel();
+            updateStats();
+            render();
+            showToast(`${name} hidden`);
+        }
+
+        function showProject(name) {
+            hiddenProjects.delete(normalizeProjectName(name));
+            saveHiddenProjects();
+            updateHiddenToggleLabel();
+            updateStats();
+            render();
+            showToast(`${name} shown`);
+        }
+
+        function showCardMenu(projectName, target) {
+            const isHidden = isHiddenProject(projectName);
+            const menu = document.createElement('div');
+            menu.className = 'card-menu';
+            const action = isHidden ? 'show' : 'hide';
+            menu.innerHTML = `<button type="button" class="card-menu-item" data-action="${action}" data-project="${esc(projectName)}">${action}</button>`;
+            menu.style.position = 'absolute';
+            menu.style.top = target.getBoundingClientRect().top + 'px';
+            menu.style.left = (target.getBoundingClientRect().right - 100) + 'px';
+            document.body.appendChild(menu);
+            const btn = menu.querySelector('[data-action]');
+            btn.addEventListener('click', () => {
+                if (btn.dataset.action === 'hide') {
+                    hideProject(btn.dataset.project);
+                } else {
+                    showProject(btn.dataset.project);
+                }
+                menu.remove();
+            });
+            setTimeout(() => {
+                if (menu.parentNode) {
+                    const closeMenu = () => {
+                        if (menu.parentNode) menu.remove();
+                        document.removeEventListener('click', closeMenu);
+                    };
+                    document.addEventListener('click', closeMenu);
+                }
+            }, 0);
+        }
+
+
+
+        function showToast(msg) {
+            const t = document.getElementById('toast');
+            t.textContent = msg;
+            t.classList.add('show');
+            setTimeout(() => t.classList.remove('show'), 2200);
+        }
+
+        function openVSCode(uri, name) {
+            window.location.href = uri;
+            setTimeout(() => showToast(`Opening ${name} in VS Code…`), 100);
+        }
+
+        function buildCard(p, index) {
+            const card = document.createElement('div');
+            card.className = 'card';
+            card.style.animationDelay = `${index * 30}ms`;
+
+            const badge = p.isGit
+                ? `<span class="git-badge">git</span>`
+                : `<span class="no-git-badge">local</span>`;
+
+            let meta = '';
+            if (p.branch) {
+                meta += `<div class="meta-row">${icons.branch}<span class="branch-tag">${esc(p.branch)}</span></div>`;
+            }
+            if (p.lastCommitAge) {
+                const msg = p.lastCommitMsg ? ` — <em>${esc(p.lastCommitMsg)}</em>` : '';
+                meta += `<div class="meta-row">${icons.clock}<span>${esc(p.lastCommitAge)}${msg}</span></div>`;
+            }
+            if (!p.isGit) {
+                meta += `<div class="meta-row">${icons.folder}<span style="color:var(--muted)">not a git repository</span></div>`;
+            }
+
+            const vscodeBtn = `<button class="btn btn-vscode" onclick="openVSCode('${esc(p.vscodeUri)}','${esc(p.name)}')">${icons.vscode} open in VS Code</button>`;
+            const githubBtn = p.githubUrl
+                ? `<a class="btn btn-github" href="${esc(p.githubUrl)}" target="_blank" rel="noopener">${icons.github} github</a>`
+                : '';
+                        const menuBtn = `<button class="btn btn-menu" type="button" data-menu="${esc(p.name)}" title="more options">⋯</button>`;
+
+            card.innerHTML = `
+    <div class="card-top">
+      <span class="card-name">${esc(p.name)}</span>
+      <div style="display:flex;gap:0.5rem;align-items:flex-start;">${badge}${menuBtn}</div>
+    </div>
+    <div class="card-meta">${meta}</div>
+        <div class="card-actions">${vscodeBtn}${githubBtn}</div>
+  `;
+            card.querySelector('[data-menu]').addEventListener('click', (e) => {
+                e.stopPropagation();
+                showCardMenu(p.name, e.target);
+            });
+            return card;
+        }
+
+        function esc(s) {
+            return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+        }
+
+        function render() {
+            const grid = document.getElementById('grid');
+            grid.innerHTML = '';
+
+            const q = searchQuery.toLowerCase();
+            const filtered = allProjects.filter(p => {
+                if (q && !p.name.toLowerCase().includes(q)) return false;
+                if (activeFilter === 'hidden') {
+                    if (!isHiddenProject(p.name)) return false;
+                } else {
+                    if (isHiddenProject(p.name)) return false;
+                }
+                if (activeFilter === 'git' && !p.isGit) return false;
+                if (activeFilter === 'github' && !p.githubUrl) return false;
+                if (activeFilter === 'local' && p.githubUrl) return false;
+                return true;
+            });
+
+            if (filtered.length === 0) {
+                const emptyMsg = activeFilter === 'hidden' ? 'no hidden folders' : 'no projects match';
+                grid.innerHTML = `<div class="empty">${emptyMsg}</div>`;
+            } else {
+                filtered.forEach((p, i) => grid.appendChild(buildCard(p, i)));
+            }
+        }
+
+        async function load() {
+            try {
+                const res = await fetch('/api/projects');
+                const data = await res.json();
+                allProjects = data.projects;
+
+                document.getElementById('loading').style.display = 'none';
+                document.getElementById('grid').style.display = '';
+
+                document.getElementById('host-label').textContent = data.sshUser + '@' + data.host;
+
+                updateHiddenToggleLabel();
+                updateStats();
+                render();
+            } catch (e) {
+                document.getElementById('loading').innerHTML = `<span style="color:var(--red)">failed to load — is server.js running?</span>`;
+            }
+        }
+
+        // ── Filter buttons ──
+        document.querySelectorAll('.filter-btn[data-filter]').forEach(btn => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('.filter-btn[data-filter]').forEach(b => b.classList.remove('active'));
+                btn.classList.add('active');
+                activeFilter = btn.dataset.filter;
+                render();
+            });
+        });
+
+        // ── Search ──
+        document.getElementById('search').addEventListener('input', e => {
+            searchQuery = e.target.value;
+            render();
+        });
+
+        load();
+    </script>
+</body>
+
+</html>
