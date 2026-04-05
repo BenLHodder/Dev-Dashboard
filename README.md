@@ -50,7 +50,7 @@ Get-Service sshd
 ### 3. Clone or download this project
 
 ```bash
-git clone https://github.com/yourusername/dev-dashboard.git
+git clone https://github.com/BenLHodder/dev-dashboard.git
 cd dev-dashboard
 ```
 
@@ -86,6 +86,7 @@ From any device on your Tailscale network:
 
 ```
 http://your-machine.tail1234.ts.net:3000
+http://your-machine:3000
 ```
 
 Or on the same local network:
